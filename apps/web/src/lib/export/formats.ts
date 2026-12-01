@@ -6,6 +6,7 @@ export type DurationFormat =
   | "hms"
   | "hm"
   | "dot"
+  | "dot_s"
   | "decimal"
   | "minutes"
   | "seconds"
@@ -20,6 +21,7 @@ export const DURATION_FORMATS: {
   { id: "hms", label: "Clock with seconds", example: "08:05:20" },
   { id: "hm", label: "Clock (hours:minutes)", example: "08:05" },
   { id: "dot", label: "Hours.minutes", example: "8.05" },
+  { id: "dot_s", label: "Hours.minutes.seconds", example: "08.05.20" },
   { id: "decimal", label: "Decimal hours", example: "8.09" },
   { id: "minutes", label: "Total minutes", example: "485" },
   { id: "seconds", label: "Total seconds", example: "29120" },
@@ -41,7 +43,8 @@ export function roundMs(ms: number, stepMinutes: number): number {
 
 /** Renders a duration. `hm`/`dot` work from whole minutes (rounded), so
  * 1h 59m 40s is "2:00"/"2.00", never "1:60". `dot` is hours.minutes with
- * the minutes as minutes — 2h 05m is "2.05" — NOT decimal hours. */
+ * the minutes as minutes — 2h 05m is "2.05" — NOT decimal hours. `dot_s`
+ * floors whole seconds like `hms`, only with dots. */
 export function formatDurationAs(
   ms: number,
   format: DurationFormat,
@@ -60,6 +63,10 @@ export function formatDurationAs(
     case "dot": {
       const minutes = Math.round(safe / 60_000);
       return `${Math.floor(minutes / 60)}.${pad2(minutes % 60)}`;
+    }
+    case "dot_s": {
+      const total = Math.floor(safe / 1000);
+      return `${pad2(Math.floor(total / 3600))}.${pad2(Math.floor((total % 3600) / 60))}.${pad2(total % 60)}`;
     }
     case "decimal":
       return (safe / 3_600_000).toFixed(2).replace(".", decimalMark);
@@ -122,12 +129,13 @@ export function formatDay(day: string, format: DateFormat): string {
   }
 }
 
-export type TimeFormat = "24h" | "24h-s" | "12h";
+export type TimeFormat = "24h" | "24h-s" | "24h-dot-s" | "12h";
 
 export const TIME_FORMATS: { id: TimeFormat; label: string; example: string }[] =
   [
     { id: "24h", label: "24-hour", example: "14:05" },
     { id: "24h-s", label: "24-hour with seconds", example: "14:05:30" },
+    { id: "24h-dot-s", label: "24-hour with seconds (dots)", example: "14.05.30" },
     { id: "12h", label: "12-hour", example: "2:05 PM" },
   ];
 
@@ -140,6 +148,8 @@ export function formatClock(
   timeZone: string,
   format: TimeFormat,
 ): string {
+  const dot = format === "24h-dot-s";
+  const seconds = dot || format === "24h-s";
   const key = `${timeZone}|${format}`;
   let formatter = clockFormatters.get(key);
   if (!formatter) {
@@ -148,7 +158,7 @@ export function formatClock(
       hour12: format === "12h",
       hour: format === "12h" ? "numeric" : "2-digit",
       minute: "2-digit",
-      second: format === "24h-s" ? "2-digit" : undefined,
+      second: seconds ? "2-digit" : undefined,
     });
     clockFormatters.set(key, formatter);
   }
@@ -156,8 +166,9 @@ export function formatClock(
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
   // hour12:false can render midnight as "24".
   const hour = format === "12h" ? get("hour") : pad2(Number(get("hour")) % 24);
-  const base = `${hour}:${get("minute")}`;
-  const withSeconds = format === "24h-s" ? `${base}:${get("second")}` : base;
+  const sep = dot ? "." : ":";
+  const base = `${hour}${sep}${get("minute")}`;
+  const withSeconds = seconds ? `${base}${sep}${get("second")}` : base;
   return format === "12h" ? `${withSeconds} ${get("dayPeriod")}` : withSeconds;
 }
 
